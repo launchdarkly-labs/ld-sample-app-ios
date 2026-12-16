@@ -1,0 +1,33 @@
+# Checks that the sample still builds.
+#
+# It runs on every push to main, on every pull request, and once a week.
+# The weekly run finds problems that come from outside this repo, such as
+# a new version of a tool.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 9 * * 1" # Mondays at 09:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Build for the simulator. No signing and no mobile key are needed.
+      - name: Build
+        run: |
+          xcodebuild build \
+            -project LDSampleAppiOS.xcodeproj \
+            -scheme LDSampleAppiOS \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO

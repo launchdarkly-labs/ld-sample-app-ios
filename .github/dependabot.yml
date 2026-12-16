@@ -1,0 +1,17 @@
+# Dependabot opens a pull request when a dependency has a new version.
+# It checks once a month, and puts all the updates of one kind in a single
+# pull request. The CI workflow then shows whether the sample still works.
+#
+# Dependabot cannot see Swift packages that are added in Xcode, so it does
+# not update the LaunchDarkly SDK here. Update it in Xcode: File, Packages,
+# Update to Latest Package Versions.
+
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      github-actions:
+        patterns: ["*"]
