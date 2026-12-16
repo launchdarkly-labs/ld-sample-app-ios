@@ -25,7 +25,11 @@ struct LDSampleAppiOS: App {
         // autoEnvAttributes can add details about the app and the device to
         // every context. It is off here so that LaunchDarkly sees exactly
         // the context built in buildContext().
-        let config = LDConfig(mobileKey: mobileKey, autoEnvAttributes: .disabled)
+        var config = LDConfig(mobileKey: mobileKey, autoEnvAttributes: .disabled)
+
+        // evaluationReasons asks LaunchDarkly to also send the reason for
+        // each flag value. The SDK leaves reasons out unless you ask.
+        config.evaluationReasons = true
 
         // Start the SDK. It opens a streaming connection to LaunchDarkly,
         // and waits up to 5 seconds for the first set of flag values. The

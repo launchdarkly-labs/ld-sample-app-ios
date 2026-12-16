@@ -36,7 +36,7 @@ struct ContentView: View {
                         Panel(background: .lime) {
                             Eyebrow("Early access")
                             Heading("The new drop, before everyone else.")
-                            ProductGrid(products: store.products.filter(\.earlyAccess))
+                            ProductGrid(products: store.products.filter(\.earlyAccess), addToCart: store.addToCart)
                         }
                         .accessibilityIdentifier("early-access")
                     }
@@ -44,7 +44,7 @@ struct ContentView: View {
                     // Flag: memberPricing. It decides whether products have a member price.
                     Panel(background: .white) {
                         Heading("Best sellers")
-                        ProductGrid(products: store.products)
+                        ProductGrid(products: store.products, addToCart: store.addToCart)
                     }
                     .id("best-sellers")
 
@@ -172,11 +172,12 @@ struct Hero: View {
 
 struct ProductGrid: View {
     let products: [Product]
+    let addToCart: (Product) -> Void
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 20, alignment: .top)], spacing: 20) {
             ForEach(products) { product in
-                ProductCard(product: product)
+                ProductCard(product: product) { addToCart(product) }
             }
         }
     }
@@ -184,8 +185,26 @@ struct ProductGrid: View {
 
 struct ProductCard: View {
     let product: Product
+    let addToCart: () -> Void
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            details
+                .accessibilityElement(children: .combine)
+
+            // The button calls addToCart(), which is in Store.swift.
+            Button("Add to cart", action: addToCart)
+                .font(.footnote.weight(.semibold))
+                .padding(.vertical, 8)
+                .padding(.horizontal, 16)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.ink))
+                .padding(.top, 10)
+                .accessibilityIdentifier("add-to-cart-\(product.name)")
+        }
+        .font(.subheadline)
+    }
+
+    var details: some View {
         VStack(alignment: .leading, spacing: 4) {
             Image(product.image)
                 .resizable()
@@ -208,8 +227,6 @@ struct ProductCard: View {
                 Text("$\(product.price) USD")
             }
         }
-        .font(.subheadline)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -232,16 +249,18 @@ struct UnderTheHood: View {
 
                 VStack(alignment: .leading, spacing: 12) {
                     SubHeading("Flags")
-                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
                         GridRow {
                             Text("Flag key").bold()
                             Text("Value").bold()
-                            Text("Evaluated in").bold()
+                            Text("Reason").bold()
                         }
-                        FlagRow(key: "announcementOffer", value: store.announcementOffer)
-                        FlagRow(key: "earlyAccessDrop", value: String(store.earlyAccessDrop))
-                        FlagRow(key: "memberPricing", value: String(store.memberPricing))
+                        ForEach(store.flags) { flag in
+                            FlagRow(flag: flag)
+                        }
                     }
+                    // Small enough for the longest row to fit on an iPhone.
+                    .font(.system(size: 9, design: .monospaced))
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
@@ -252,6 +271,15 @@ struct UnderTheHood: View {
                     Text("Change a flag in LaunchDarkly, or switch shoppers, and the changes show up here.")
                         .foregroundStyle(Color.mutedText)
                 }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    SubHeading("Custom event log")
+                    ForEach(Array(store.eventLog.enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                    }
+                    Text("Add something to your cart, and the event sent to LaunchDarkly shows up here.")
+                        .foregroundStyle(Color.mutedText)
+                }
             }
             .font(.caption.monospaced())
         }
@@ -260,19 +288,18 @@ struct UnderTheHood: View {
 }
 
 struct FlagRow: View {
-    let key: String
-    let value: String
+    let flag: FlagDetail
 
     var body: some View {
         GridRow {
-            Text(key)
-            Text(value)
-            Text("App (Swift)")
+            Text(flag.key)
+            Text(flag.value)
+            Text(flag.reason)
         }
         .lineLimit(1)
-        .minimumScaleFactor(0.7)
+        .fixedSize()
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("flag-\(key)")
+        .accessibilityIdentifier("flag-\(flag.key)")
     }
 }
 
