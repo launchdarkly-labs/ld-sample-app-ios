@@ -5,6 +5,8 @@
 //   2. Listening for flag changes          -> observeFlags()
 //   3. Reading flag values                 -> showAnnouncement(), showEarlyAccess(), showProducts()
 //   4. Switching to a different context    -> switchShopper()
+//   5. Finding out why a flag has its value -> showFlags(), describeReason()
+//   6. Sending a custom event              -> addToCart()
 
 import Foundation
 import LaunchDarkly
@@ -30,6 +32,15 @@ struct Product: Identifiable {
     var memberPrice: Int?   // nil when there is no member price
 
     var id: String { name }
+}
+
+// One row of the flag table.
+struct FlagDetail: Identifiable {
+    let key: String
+    let value: String
+    let reason: String
+
+    var id: String { key }
 }
 
 // The people you can "shop as". The first one (Guest) starts selected.
@@ -90,6 +101,15 @@ final class Store {
 
     var context = ""                 // the current context, as JSON
     var changeLog: [String] = []     // newest first
+    var eventLog: [String] = []      // newest first
+
+    // The rows of the flag table. These are the fallback values, shown
+    // until LaunchDarkly gives us the real ones.
+    var flags = [
+        FlagDetail(key: "announcementOffer", value: "free-shipping", reason: ""),
+        FlagDetail(key: "earlyAccessDrop", value: "false", reason: ""),
+        FlagDetail(key: "memberPricing", value: "false", reason: ""),
+    ]
 
     // The flag values we saw last, for the change log.
     private var lastValues: [LDFlagKey: LDValue] = [:]
@@ -104,8 +124,12 @@ final class Store {
         ldClient.observe(key: "earlyAccessDrop", owner: self) { [weak self] _ in self?.showEarlyAccess() }
         ldClient.observe(key: "memberPricing", owner: self) { [weak self] _ in self?.showProducts() }
 
-        // This listener hears about every flag change. We use it for the log.
-        ldClient.observeAll(owner: self) { [weak self] changedFlags in self?.logChanges(changedFlags) }
+        // This listener hears about every flag change. We use it for the
+        // log and the flag table.
+        ldClient.observeAll(owner: self) { [weak self] changedFlags in
+            self?.logChanges(changedFlags)
+            self?.showFlags()
+        }
     }
 
     // Tell LaunchDarkly we are now a different shopper. The SDK fetches the
@@ -134,6 +158,7 @@ final class Store {
         showEarlyAccess()
         showProducts()
         showContext()
+        showFlags()
     }
 
     // --- Flag: announcementOffer (string) ----------------------------------
@@ -163,6 +188,22 @@ final class Store {
         }
     }
 
+    // --- Custom event: add-to-cart -----------------------------------------
+
+    // Sends a custom event to LaunchDarkly. Metrics count these events, so
+    // you can measure what a flag change does to your shoppers.
+    func addToCart(_ product: Product) {
+        guard let ldClient = LDClient.get() else { return }
+
+        // "add-to-cart" is the event key. A metric in LaunchDarkly listens
+        // for this key. The data is optional and can be any JSON. The SDK
+        // adds the current context to the event.
+        ldClient.track(key: "add-to-cart", data: ["product": .string(product.name)])
+
+        let time = Date().formatted(date: .omitted, time: .standard)
+        eventLog.insert("\(time)  add-to-cart: \(product.name)", at: 0)
+    }
+
     // --- "What LaunchDarkly sees" panel ------------------------------------
 
     func showContext() {
@@ -171,6 +212,22 @@ final class Store {
         if let data = try? encoder.encode(buildContext(shopper)) {
             context = String(decoding: data, as: UTF8.self)
         }
+    }
+
+    func showFlags() {
+        guard let ldClient = LDClient.get() else { return }
+
+        // stringVariation() gives only the value. stringVariationDetail()
+        // also gives the reason for the value, such as which rule matched.
+        let announcementOffer = ldClient.stringVariationDetail(forKey: "announcementOffer", defaultValue: "free-shipping")
+        let earlyAccessDrop = ldClient.boolVariationDetail(forKey: "earlyAccessDrop", defaultValue: false)
+        let memberPricing = ldClient.boolVariationDetail(forKey: "memberPricing", defaultValue: false)
+
+        flags = [
+            FlagDetail(key: "announcementOffer", value: announcementOffer.value, reason: describeReason(announcementOffer.reason)),
+            FlagDetail(key: "earlyAccessDrop", value: String(earlyAccessDrop.value), reason: describeReason(earlyAccessDrop.reason)),
+            FlagDetail(key: "memberPricing", value: String(memberPricing.value), reason: describeReason(memberPricing.reason)),
+        ]
     }
 
     // `changedFlags` has one entry for each flag that has a new value.
@@ -202,4 +259,24 @@ func describe(_ value: LDValue) -> String {
     case .number(let number): return String(number)
     default: return String(describing: value)
     }
+}
+
+// A reason is a dictionary that looks like
+// ["kind": "RULE_MATCH", "ruleIndex": 0, "ruleId": "..."].
+// The kinds you will see most are:
+//   OFF          the flag is off
+//   FALLTHROUGH  the flag is on, and no rule matched: the default rule
+//   RULE_MATCH   a targeting rule matched
+//   ERROR        the flag could not be evaluated, so you got the fallback
+func describeReason(_ reason: [String: LDValue]?) -> String {
+    guard let reason, case .string(let kind) = reason["kind"] else {
+        return ""
+    }
+    if kind == "RULE_MATCH", case .number(let ruleIndex) = reason["ruleIndex"] {
+        return "RULE_MATCH (rule \(Int(ruleIndex) + 1))"
+    }
+    if kind == "ERROR", case .string(let errorKind) = reason["errorKind"] {
+        return "ERROR (\(errorKind))"
+    }
+    return kind
 }
