@@ -1,13 +1,5 @@
-//
-//  Config.xcconfig
-//  LDSampleAppiOS
-//
-//  Created by Kevin Cochran on 8/27/25.
-//
+// Copy this file to Config.xcconfig, then replace the fake key with your
+// LaunchDarkly mobile key. Config.xcconfig is in .gitignore, so your key
+// will not be committed.
 
-// Configuration settings file format documentation can be found at:
-// https://help.apple.com/xcode/#/dev745c5c974
-
-LD_MOBILE_KEY = mob-00000000-0000-0000-0000-000000000000
-LD_API_KEY = api-00000000-0000-0000-0000-000000000000
-LD_PROJECT_KEY = my-project-key
+LD_MOBILE_KEY = mob-12341234-1234-1234-1234-123412341234
